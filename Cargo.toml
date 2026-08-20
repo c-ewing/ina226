@@ -1,0 +1,17 @@
+[package]
+name = "ina226"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.81"
+authors = ["Cameron Ewing <cameronramsayewing@gmail.com>"]
+license = "MIT"
+description = "An embedded-hal driver implementation for the TI INA226 current/voltage/power monitor"
+keywords = ["embedded-hal", "ina226", "driver", "no-std"]
+categories = ["embedded", "no-std"]
+
+[dependencies]
+embedded-hal = "1.0.0"
+bitflags = "2"
+
+[dev-dependencies]
+embedded-hal-mock = { version = "0.11", features = ["eh1"] }
