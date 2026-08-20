@@ -2,7 +2,13 @@
 #![no_std]
 #![deny(missing_docs)]
 
-use embedded_hal::i2c::I2c;
+#[cfg(not(any(feature = "sync", feature = "async")))]
+compile_error!("at least one of the `sync` or `async` features must be enabled");
+
+#[cfg(feature = "sync")]
+use embedded_hal::i2c::I2c as I2cSync;
+#[cfg(feature = "async")]
+use embedded_hal_async::i2c::I2c as I2cAsync;
 
 /// Default I2C address of INA226 devices (A1 and A0 pins tied to GND).
 ///
@@ -287,12 +293,22 @@ impl sealed::CalibrationState for Calibrated {}
 /// and the raw calibration register) is available regardless of the type
 /// parameter. Real-valued current and power readings require the
 /// [`Calibrated`] state, reached via [`Ina226::calibrate`].
+#[maybe_async_cfg::maybe(idents(Ina226), sync(feature = "sync"), async(feature = "async"))]
 pub struct Ina226<I2C, State: sealed::CalibrationState = Uncalibrated> {
     i2c: I2C,
     address: u8,
     state: State,
 }
 
+/// Blocking [`Ina226`], built on `embedded-hal`'s blocking `I2c` trait.
+#[cfg(feature = "sync")]
+pub type Ina226<I2C, State = Uncalibrated> = Ina226Sync<I2C, State>;
+
+/// Async [`Ina226`], built on `embedded-hal-async`'s `I2c` trait.
+#[cfg(feature = "async")]
+pub type AsyncIna226<I2C, State = Uncalibrated> = Ina226Async<I2C, State>;
+
+#[maybe_async_cfg::maybe(idents(I2c, Ina226), sync(feature = "sync"), async(feature = "async"))]
 impl<I2C: I2c> Ina226<I2C, Uncalibrated> {
     /// Create a new driver instance. The device's Calibration Register is
     /// `0x0000` at power-on, so a freshly constructed driver starts
@@ -315,7 +331,7 @@ impl<I2C: I2c> Ina226<I2C, Uncalibrated> {
     // A type alias would hide the (Self, Error) error-recovery shape from
     // the rendered signature, which is the point being documented above.
     #[allow(clippy::type_complexity)]
-    pub fn calibrate(
+    pub async fn calibrate(
         mut self,
         shunt_resistance_ohms: f32,
         max_expected_current_amps: f32,
@@ -326,7 +342,7 @@ impl<I2C: I2c> Ina226<I2C, Uncalibrated> {
                 None => return Err((self, Error::InvalidCalibration)),
             };
 
-        if let Err(e) = self.write_u16(Register::Calibration, register_value) {
+        if let Err(e) = self.write_u16(Register::Calibration, register_value).await {
             return Err((self, e));
         }
 
@@ -341,23 +357,24 @@ impl<I2C: I2c> Ina226<I2C, Uncalibrated> {
     }
 }
 
+#[maybe_async_cfg::maybe(idents(I2c, Ina226), sync(feature = "sync"), async(feature = "async"))]
 impl<I2C: I2c> Ina226<I2C, Calibrated> {
     /// The calculated current flowing through the shunt resistor, in amps.
-    pub fn current_amps(&mut self) -> Result<f32, Error<I2C::Error>> {
-        let raw = self.current_raw()?;
+    pub async fn current_amps(&mut self) -> Result<f32, Error<I2C::Error>> {
+        let raw = self.current_raw().await?;
         Ok(f32::from(raw) * self.state.current_lsb)
     }
 
     /// The calculated power being delivered to the load, in watts.
-    pub fn power_watts(&mut self) -> Result<f32, Error<I2C::Error>> {
-        let raw = self.power_raw()?;
+    pub async fn power_watts(&mut self) -> Result<f32, Error<I2C::Error>> {
+        let raw = self.power_raw().await?;
         Ok(f32::from(raw) * self.state.power_lsb)
     }
 
     /// Re-run calibration with a new shunt resistance and/or max expected
     /// current, updating the Calibration Register and the scaling used by
     /// [`Ina226::current_amps`]/[`Ina226::power_watts`] in place.
-    pub fn recalibrate(
+    pub async fn recalibrate(
         &mut self,
         shunt_resistance_ohms: f32,
         max_expected_current_amps: f32,
@@ -365,7 +382,8 @@ impl<I2C: I2c> Ina226<I2C, Calibrated> {
         let (register_value, current_lsb, power_lsb) =
             compute_calibration(shunt_resistance_ohms, max_expected_current_amps)
                 .ok_or(Error::InvalidCalibration)?;
-        self.write_u16(Register::Calibration, register_value)?;
+        self.write_u16(Register::Calibration, register_value)
+            .await?;
         self.state.current_lsb = current_lsb;
         self.state.power_lsb = power_lsb;
         Ok(())
@@ -401,63 +419,66 @@ fn compute_calibration(
     Some((register_value, current_lsb, power_lsb))
 }
 
+#[maybe_async_cfg::maybe(idents(I2c, Ina226), sync(feature = "sync"), async(feature = "async"))]
 impl<I2C: I2c, S: sealed::CalibrationState> Ina226<I2C, S> {
     /// The raw Configuration Register value.
-    pub fn configuration_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::Configuration)
+    pub async fn configuration_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::Configuration).await
     }
 
     /// The decoded configuration.
-    pub fn configuration(&mut self) -> Result<Configuration, Error<I2C::Error>> {
+    pub async fn configuration(&mut self) -> Result<Configuration, Error<I2C::Error>> {
         self.read_u16(Register::Configuration)
+            .await
             .map(Configuration::from_register)
     }
 
     /// Set the device configuration.
-    pub fn set_configuration(
+    pub async fn set_configuration(
         &mut self,
         configuration: Configuration,
     ) -> Result<(), Error<I2C::Error>> {
         self.write_u16(Register::Configuration, configuration.to_register())
+            .await
     }
 
     /// The raw shunt voltage measurement (LSB = 2.5uV, two's complement).
-    pub fn shunt_voltage_raw(&mut self) -> Result<i16, Error<I2C::Error>> {
-        self.read_i16(Register::ShuntVoltage)
+    pub async fn shunt_voltage_raw(&mut self) -> Result<i16, Error<I2C::Error>> {
+        self.read_i16(Register::ShuntVoltage).await
     }
 
     /// The shunt voltage measurement, in microvolts. Always valid; does not
     /// require calibration.
-    pub fn shunt_voltage_microvolts(&mut self) -> Result<f32, Error<I2C::Error>> {
-        Ok(f32::from(self.shunt_voltage_raw()?) * SHUNT_VOLTAGE_LSB_UV)
+    pub async fn shunt_voltage_microvolts(&mut self) -> Result<f32, Error<I2C::Error>> {
+        Ok(f32::from(self.shunt_voltage_raw().await?) * SHUNT_VOLTAGE_LSB_UV)
     }
 
     /// The raw bus voltage measurement (LSB = 1.25mV, always non-negative).
-    pub fn bus_voltage_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::BusVoltage)
+    pub async fn bus_voltage_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::BusVoltage).await
     }
 
     /// The bus voltage measurement, in millivolts. Always valid; does not
     /// require calibration.
-    pub fn bus_voltage_millivolts(&mut self) -> Result<f32, Error<I2C::Error>> {
-        Ok(f32::from(self.bus_voltage_raw()?) * BUS_VOLTAGE_LSB_MV)
+    pub async fn bus_voltage_millivolts(&mut self) -> Result<f32, Error<I2C::Error>> {
+        Ok(f32::from(self.bus_voltage_raw().await?) * BUS_VOLTAGE_LSB_MV)
     }
 
     /// The raw Power Register value. Reads back `0` until the device has
     /// been calibrated.
-    pub fn power_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::Power)
+    pub async fn power_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::Power).await
     }
 
     /// The raw Current Register value (two's complement). Reads back `0`
     /// until the device has been calibrated.
-    pub fn current_raw(&mut self) -> Result<i16, Error<I2C::Error>> {
-        self.read_i16(Register::Current)
+    pub async fn current_raw(&mut self) -> Result<i16, Error<I2C::Error>> {
+        self.read_i16(Register::Current).await
     }
 
     /// The raw Calibration Register value.
-    pub fn calibration_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::Calibration)
+    pub async fn calibration_raw(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::Calibration).await
     }
 
     /// Write the Calibration Register directly.
@@ -467,58 +488,64 @@ impl<I2C: I2c, S: sealed::CalibrationState> Ina226<I2C, S> {
     /// `current_lsb`/`power_lsb` correspond to the value written, so it
     /// cannot unlock [`Ina226::current_amps`]/[`Ina226::power_watts`]. Use
     /// [`Ina226::calibrate`] for that.
-    pub fn set_calibration_raw(&mut self, value: u16) -> Result<(), Error<I2C::Error>> {
-        self.write_u16(Register::Calibration, value)
+    pub async fn set_calibration_raw(&mut self, value: u16) -> Result<(), Error<I2C::Error>> {
+        self.write_u16(Register::Calibration, value).await
     }
 
     /// The Mask/Enable Register: alert configuration and status flags.
-    pub fn mask_enable(&mut self) -> Result<MaskEnableFlags, Error<I2C::Error>> {
+    pub async fn mask_enable(&mut self) -> Result<MaskEnableFlags, Error<I2C::Error>> {
         self.read_u16(Register::MaskEnable)
+            .await
             .map(MaskEnableFlags::from_bits_truncate)
     }
 
     /// Set the Mask/Enable Register.
-    pub fn set_mask_enable(&mut self, flags: MaskEnableFlags) -> Result<(), Error<I2C::Error>> {
-        self.write_u16(Register::MaskEnable, flags.bits())
+    pub async fn set_mask_enable(
+        &mut self,
+        flags: MaskEnableFlags,
+    ) -> Result<(), Error<I2C::Error>> {
+        self.write_u16(Register::MaskEnable, flags.bits()).await
     }
 
     /// The Alert Limit Register: the threshold compared against the
     /// function selected in the Mask/Enable Register.
-    pub fn alert_limit(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::AlertLimit)
+    pub async fn alert_limit(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::AlertLimit).await
     }
 
     /// Set the Alert Limit Register.
-    pub fn set_alert_limit(&mut self, value: u16) -> Result<(), Error<I2C::Error>> {
-        self.write_u16(Register::AlertLimit, value)
+    pub async fn set_alert_limit(&mut self, value: u16) -> Result<(), Error<I2C::Error>> {
+        self.write_u16(Register::AlertLimit, value).await
     }
 
     /// The unique manufacturer identification number. Fixed value `0x5449`.
-    pub fn manufacturer_id(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::ManufacturerId)
+    pub async fn manufacturer_id(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::ManufacturerId).await
     }
 
     /// The unique die identification and revision number.
-    pub fn die_id(&mut self) -> Result<u16, Error<I2C::Error>> {
-        self.read_u16(Register::DieId)
+    pub async fn die_id(&mut self) -> Result<u16, Error<I2C::Error>> {
+        self.read_u16(Register::DieId).await
     }
 
-    fn read_u16(&mut self, register: Register) -> Result<u16, Error<I2C::Error>> {
+    async fn read_u16(&mut self, register: Register) -> Result<u16, Error<I2C::Error>> {
         let mut buf = [0u8; 2];
         self.i2c
             .write_read(self.address, &[register as u8], &mut buf)
+            .await
             .map_err(Error::Interface)?;
         Ok(u16::from_be_bytes(buf))
     }
 
-    fn read_i16(&mut self, register: Register) -> Result<i16, Error<I2C::Error>> {
-        self.read_u16(register).map(|v| v as i16)
+    async fn read_i16(&mut self, register: Register) -> Result<i16, Error<I2C::Error>> {
+        self.read_u16(register).await.map(|v| v as i16)
     }
 
-    fn write_u16(&mut self, register: Register, value: u16) -> Result<(), Error<I2C::Error>> {
+    async fn write_u16(&mut self, register: Register, value: u16) -> Result<(), Error<I2C::Error>> {
         let bytes = value.to_be_bytes();
         self.i2c
             .write(self.address, &[register as u8, bytes[0], bytes[1]])
+            .await
             .map_err(Error::Interface)
     }
 }

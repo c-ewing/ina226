@@ -1,5 +1,5 @@
 # INA226
-This crate is an embedded-hal driver library implementation for the Texas Instruments INA226, a 36V, 16-bit, ultra-precise I2C current, voltage, and power monitor with alert. It relies on the `embedded-hal` 1.0.0 blocking `I2c` trait being implemented in the board hal. See the [product page](https://www.ti.com/product/INA226) for the datasheet and other notes.
+This crate is an embedded-hal driver library implementation for the Texas Instruments INA226, a 36V, 16-bit, ultra-precise I2C current, voltage, and power monitor with alert. It relies on `embedded-hal` 1.0.0's blocking `I2c` trait (default `sync` feature) or `embedded-hal-async` 1.0.0's `I2c` trait (`async` feature) being implemented in the board hal. See the [product page](https://www.ti.com/product/INA226) for the datasheet and other notes.
 
 ## AI USAGE:
 This was created with the help of `Claude`. The opinionated changes from [`justinlatimer/ina226`](https://github.com/justinlatimer/ina226) are based on my use case in a personal project. Additionally I wanted to explore LLM assisted coding.
@@ -19,7 +19,7 @@ A quick comparison table:
 | Raw reads (shunt/bus voltage, `current_raw`, `power_raw`) | always available, any state | always available |
 | `current_amps`/`power_watts` while uncalibrated | doesn't compile | `Ok(None)` |
 | Calibration state | typestate (`Uncalibrated`/`Calibrated`) | `Option` field, checked at runtime |
-| I/O model | blocking only | blocking by default, optional `async` feature |
+| I/O model | blocking (`sync`) or async, feature-selected | blocking by default, optional `async` feature |
 | Float width | `f32` | `f64` |
 
 | Type | Exposes |
@@ -55,6 +55,24 @@ let mut ina226 = match uncalibrated.calibrate(0.002, 15.0) {
 
 let current_amps = ina226.current_amps().unwrap();
 let power_watts = ina226.power_watts().unwrap();
+```
+
+### Async
+
+Enable the `async` feature (and disable the default `sync` feature if you don't need both) to use `AsyncIna226`, built on `embedded-hal-async`'s `I2c` trait. The API is identical, `async`/`.await` aside:
+
+```rust,ignore
+use ina226::{AsyncIna226, DEFAULT_ADDRESS};
+
+let uncalibrated = AsyncIna226::new(i2c, DEFAULT_ADDRESS);
+
+let mut ina226 = match uncalibrated.calibrate(0.002, 15.0).await {
+    Ok(calibrated) => calibrated,
+    Err((_uncalibrated, e)) => panic!("calibrate failed: {e:?}"),
+};
+
+let current_amps = ina226.current_amps().await.unwrap();
+let power_watts = ina226.power_watts().await.unwrap();
 ```
 
 ## Issues and pull requests are welcome
