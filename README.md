@@ -1,6 +1,9 @@
 # INA226
 This crate is an embedded-hal driver library implementation for the Texas Instruments INA226, a 36V, 16-bit, ultra-precise I2C current, voltage, and power monitor with alert. It relies on the `embedded-hal` 1.0.0 blocking `I2c` trait being implemented in the board hal. See the [product page](https://www.ti.com/product/INA226) for the datasheet and other notes.
 
+## AI USAGE:
+This was created with the help of `Claude`. The opinionated changes from [`justinlatimer/ina226`](https://github.com/justinlatimer/ina226) are based on my use case in a personal project. Additionally I wanted to explore LLM assisted coding.
+
 ## Value reporting
 
 The INA226 reports shunt voltage and bus voltage directly, but its Current and Power registers read back zero until a calibration value has been programmed to the device.
