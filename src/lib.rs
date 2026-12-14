@@ -123,9 +123,10 @@ impl From<u8> for ConversionTime {
     }
 }
 
-impl From<ConversionTime> for u64 {
-    fn from(value: ConversionTime) -> Self {
-        match value {
+impl ConversionTime {
+    /// The conversion time in microseconds. Datasheet Tables 7-4 and 7-5.
+    pub const fn to_micros(self) -> u64 {
+        match self {
             ConversionTime::Us140 => 140,
             ConversionTime::Us204 => 204,
             ConversionTime::Us332 => 332,
@@ -597,6 +598,21 @@ mod tests {
         assert_eq!(config.bus_conversion_time, ConversionTime::Us1100);
         assert_eq!(config.shunt_conversion_time, ConversionTime::Us1100);
         assert_eq!(config.mode, Mode::ShuntBusVoltageContinuous);
+    }
+
+    #[test]
+    fn conversion_time_to_micros_matches_datasheet_tables() {
+        assert_eq!(ConversionTime::Us140.to_micros(), 140);
+        assert_eq!(ConversionTime::Us204.to_micros(), 204);
+        assert_eq!(ConversionTime::Us332.to_micros(), 332);
+        assert_eq!(ConversionTime::Us588.to_micros(), 588);
+        assert_eq!(ConversionTime::Us1100.to_micros(), 1100);
+        assert_eq!(ConversionTime::Us2116.to_micros(), 2116);
+        assert_eq!(ConversionTime::Us4156.to_micros(), 4156);
+        assert_eq!(ConversionTime::Us8244.to_micros(), 8244);
+
+        // const fn usable in const context
+        const _: u64 = ConversionTime::Us8244.to_micros();
     }
 
     #[test]
