@@ -123,6 +123,21 @@ impl From<u8> for ConversionTime {
     }
 }
 
+impl From<ConversionTime> for u64 {
+    fn from(value: ConversionTime) -> Self {
+        match value {
+            ConversionTime::Us140 => 140,
+            ConversionTime::Us204 => 204,
+            ConversionTime::Us332 => 332,
+            ConversionTime::Us588 => 588,
+            ConversionTime::Us1100 => 1100,
+            ConversionTime::Us2116 => 2116,
+            ConversionTime::Us4156 => 4156,
+            ConversionTime::Us8244 => 8244,
+        }
+    }
+}
+
 /// Operating mode: continuous, triggered, or power-down. Datasheet Table 7-6.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
@@ -298,6 +313,22 @@ pub struct Ina226<I2C, State: sealed::CalibrationState = Uncalibrated> {
     i2c: I2C,
     address: u8,
     state: State,
+}
+
+// Written by hand, not `#[derive(Debug)]`, so that `Ina226` stays `Debug`
+// (and thus usable with `.expect()`/`.unwrap()` on `calibrate()`'s `Result`)
+// even when `I2C` itself doesn't implement `Debug` — most concrete HAL I2C
+// peripheral types don't. The bus itself isn't printed.
+#[maybe_async_cfg::maybe(idents(Ina226), sync(feature = "sync"), async(feature = "async"))]
+impl<I2C, State: sealed::CalibrationState + core::fmt::Debug> core::fmt::Debug
+    for Ina226<I2C, State>
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Ina226")
+            .field("address", &self.address)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Blocking [`Ina226`], built on `embedded-hal`'s blocking `I2c` trait.
